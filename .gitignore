@@ -37,3 +37,7 @@
 # Crash and logs
 sysinfo.txt
 *.stackdump
+
+# Editor and assistant settings
+.vscode/
+.claude/
