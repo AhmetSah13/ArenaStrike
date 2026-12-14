@@ -1,6 +1,6 @@
 {
     "name": "ArenaStrike",
     "rootNamespace": "ArenaStrike",
-    "references": ["Unity.InputSystem", "UnityEngine.UI"],
+    "references": ["Unity.InputSystem", "UnityEngine.UI", "Unity.Netcode.Runtime", "Unity.Networking.Transport"],
     "autoReferenced": true
 }

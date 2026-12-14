@@ -22,13 +22,15 @@ namespace ArenaStrike.Weapons
         public int Reserve { get; private set; }
         public bool IsReloading { get; private set; }
 
-        public bool TryFire(float time)
+        /// <param name="leniency">How much earlier than the fire rate allows a shot is still accepted (network jitter).</param>
+        public bool TryFire(float time, float leniency = 0f)
         {
             Tick(time);
-            if (IsReloading || Ammo <= 0 || time < nextShotTime) return false;
+            if (IsReloading || Ammo <= 0 || time + leniency < nextShotTime) return false;
 
             Ammo--;
-            nextShotTime = time + Data.secondsBetweenShots;
+            // Advancing from the schedule keeps the average rate even when shots arrive early.
+            nextShotTime = Math.Max(nextShotTime, time) + Data.secondsBetweenShots;
             return true;
         }
 

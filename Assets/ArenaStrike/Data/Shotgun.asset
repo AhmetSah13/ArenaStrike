@@ -20,6 +20,8 @@ MonoBehaviour:
   impactForce: 3
   secondsBetweenShots: 0.8
   automatic: 0
+  fireSound: {fileID: 8300000, guid: 1024f719a15b96d409aac3ea9deff436, type: 3}
+  reloadSound: {fileID: 8300000, guid: 0ba00fc5b38b48e4dbddf6c94a7532dc, type: 3}
   magazineSize: 6
   reserveAmmo: 30
   reloadSeconds: 2.2

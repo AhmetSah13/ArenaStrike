@@ -72,6 +72,26 @@ namespace ArenaStrike.Tests
         }
 
         [Test]
+        public void Weapon_LeniencyForgivesJitterWithoutRaisingTheFireRate()
+        {
+            data.magazineSize = 10;
+            var weapon = new WeaponState(data);
+
+            Assert.IsTrue(weapon.TryFire(0f, 0.05f));
+            Assert.IsTrue(weapon.TryFire(0.46f, 0.05f), "arrived slightly early");
+            Assert.IsFalse(weapon.TryFire(0.91f, 0.05f), "early arrivals do not accumulate");
+            Assert.IsTrue(weapon.TryFire(1f, 0.05f));
+        }
+
+        [TestCase(3, 1, 2, 0, MatchOutcome.Victory)]
+        [TestCase(1, 0, 2, 5, MatchOutcome.Defeat)]
+        [TestCase(2, 1, 2, 3, MatchOutcome.Victory)]
+        [TestCase(2, 2, 2, 2, MatchOutcome.Draw)]
+        public void MatchResult_ComparesKillsThenDeaths(int kills, int deaths, int otherKills, int otherDeaths,
+            MatchOutcome expected) =>
+            Assert.AreEqual(expected, MatchResult.For(kills, deaths, otherKills, otherDeaths));
+
+        [Test]
         public void Health_IgnoresFriendlyFireAndDiesOnce()
         {
             var health = target.AddComponent<Health>();

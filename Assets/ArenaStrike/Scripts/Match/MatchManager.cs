@@ -2,38 +2,130 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using ArenaStrike.Combat;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace ArenaStrike.Match
 {
-    /// <summary>Owns match rules: scoring and respawning.</summary>
-    public class MatchManager : MonoBehaviour
+    /// <summary>Server-side match rules: teams, scoring, respawning and the match clock.</summary>
+    public class MatchManager : NetworkBehaviour
     {
-        [SerializeField] private Combatant[] combatants = Array.Empty<Combatant>();
+        private const int FirstPlayerTeam = 10; // Every player is its own team: deathmatch.
+
         [SerializeField] private Transform[] spawnPoints = Array.Empty<Transform>();
         [SerializeField, Min(0f)] private float respawnSeconds = 3f;
+        [SerializeField, Min(1f)] private float matchSeconds = 180f;
 
-        private readonly List<Action> unsubscribers = new();
+        private readonly NetworkVariable<bool> finished = new();
+        private readonly NetworkVariable<double> endTime = new();
+        private readonly Dictionary<Combatant, Action<DamageInfo>> deathHandlers = new();
 
-        public float RespawnSeconds => respawnSeconds;
+        public static MatchManager Instance { get; private set; }
 
-        private void OnEnable()
+        /// <summary>False once the clock has run out, until the next match starts.</summary>
+        public static bool AcceptsFire => Instance == null || !Instance.IsFinished;
+
+        public bool IsFinished => IsSpawned && finished.Value;
+        public float SecondsLeft => !IsSpawned || IsFinished
+            ? 0f
+            : Mathf.Max(0f, (float)(endTime.Value - NetworkManager.ServerTime.Time));
+
+        private void Awake() => Instance = this;
+
+        public override void OnDestroy()
         {
-            foreach (Combatant combatant in combatants)
-            {
-                Combatant victim = combatant;
-                Action<DamageInfo> onDied = info => OnDied(victim, info);
-                // Cached: on scene unload the combatant may be destroyed before this manager is disabled.
-                Health health = victim.Health;
-                health.Died += onDied;
-                unsubscribers.Add(() => health.Died -= onDied);
-            }
+            if (Instance == this) Instance = null;
+            Unsubscribe();
+            base.OnDestroy();
         }
 
-        private void OnDisable()
+        public override void OnNetworkSpawn()
         {
-            foreach (Action unsubscribe in unsubscribers) unsubscribe();
-            unsubscribers.Clear();
+            if (!IsServer) return;
+
+            Combatant.Added += Register;
+            Combatant.Removed += Unregister;
+            foreach (Combatant combatant in Combatant.All) Register(combatant);
+            StartMatch();
+        }
+
+        public override void OnNetworkDespawn() => Unsubscribe();
+
+        private void Update()
+        {
+            if (IsSpawned && IsServer && !finished.Value && NetworkManager.ServerTime.Time >= endTime.Value)
+                finished.Value = true;
+        }
+
+        /// <summary>Server only: clears the score and puts everyone back on a spawn point.</summary>
+        public void StartMatch(float? durationSeconds = null)
+        {
+            if (!IsServer) return;
+
+            StopAllCoroutines();
+            finished.Value = false;
+            endTime.Value = NetworkManager.ServerTime.Time + (durationSeconds ?? matchSeconds);
+
+            foreach (Combatant combatant in Combatant.All) combatant.ResetScore();
+            foreach (Combatant combatant in Combatant.All) Respawn(combatant);
+        }
+
+        /// <summary>Server only: the spawn point farthest from every other living combatant.</summary>
+        public Transform PickSpawn(Combatant ignore = null)
+        {
+            var positions = new List<Vector3>();
+            foreach (Transform spawn in spawnPoints) positions.Add(spawn.position);
+
+            var threats = new List<Vector3>();
+            foreach (Combatant other in Combatant.All)
+                if (other != ignore && other.Health.IsAlive)
+                    threats.Add(other.transform.position);
+
+            return spawnPoints[SpawnSelector.Farthest(positions, threats)];
+        }
+
+        private void Register(Combatant combatant)
+        {
+            if (deathHandlers.ContainsKey(combatant)) return;
+
+            if (combatant.IsPlayer)
+                combatant.Health.SetTeam(FirstPlayerTeam + (int)combatant.OwnerClientId);
+
+            Action<DamageInfo> handler = info => OnDied(combatant, info);
+            combatant.Health.Died += handler;
+            deathHandlers.Add(combatant, handler);
+
+            // A second player turns the warm-up against bots into a fresh duel.
+            if (combatant.IsPlayer && PlayerCount() == 2)
+                StartCoroutine(StartMatchNextFrame());
+        }
+
+        private IEnumerator StartMatchNextFrame()
+        {
+            yield return null;
+            StartMatch();
+        }
+
+        private void Unregister(Combatant combatant)
+        {
+            if (!deathHandlers.TryGetValue(combatant, out Action<DamageInfo> handler)) return;
+            combatant.Health.Died -= handler;
+            deathHandlers.Remove(combatant);
+        }
+
+        private void Unsubscribe()
+        {
+            Combatant.Added -= Register;
+            Combatant.Removed -= Unregister;
+            deathHandlers.Clear();
+        }
+
+        private static int PlayerCount()
+        {
+            int count = 0;
+            foreach (Combatant combatant in Combatant.All)
+                if (combatant.IsPlayer) count++;
+            return count;
         }
 
         private void OnDied(Combatant victim, DamageInfo info)
@@ -48,24 +140,15 @@ namespace ArenaStrike.Match
         private IEnumerator RespawnAfterDelay(Combatant victim)
         {
             yield return new WaitForSeconds(respawnSeconds);
-
-            Transform spawn = PickSpawn(victim);
-            victim.Health.Revive();
-            if (victim.TryGetComponent(out IRespawnable respawnable))
-                respawnable.Respawn(spawn.position, spawn.rotation);
+            if (victim != null && victim.IsSpawned) Respawn(victim);
         }
 
-        private Transform PickSpawn(Combatant victim)
+        private void Respawn(Combatant combatant)
         {
-            var positions = new List<Vector3>();
-            foreach (Transform spawn in spawnPoints) positions.Add(spawn.position);
-
-            var threats = new List<Vector3>();
-            foreach (Combatant other in combatants)
-                if (other.Health.Team != victim.Health.Team && other.Health.IsAlive)
-                    threats.Add(other.transform.position);
-
-            return spawnPoints[SpawnSelector.Farthest(positions, threats)];
+            Transform spawn = PickSpawn(combatant);
+            combatant.Health.Revive();
+            if (combatant.TryGetComponent(out IRespawnable respawnable))
+                respawnable.Respawn(spawn.position, spawn.rotation);
         }
     }
 }

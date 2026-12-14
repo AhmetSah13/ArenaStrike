@@ -1,6 +1,6 @@
 {
     "name": "ArenaStrike.Tests.EditMode",
-    "references": ["ArenaStrike", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["ArenaStrike", "Unity.Netcode.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],

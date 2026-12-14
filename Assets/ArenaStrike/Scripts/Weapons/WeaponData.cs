@@ -18,6 +18,10 @@ namespace ArenaStrike.Weapons
         [Min(0.01f)] public float secondsBetweenShots = 0.1f;
         public bool automatic = true;
 
+        [Header("Audio")]
+        public AudioClip fireSound;
+        public AudioClip reloadSound;
+
         [Header("Ammo")]
         [Min(1)] public int magazineSize = 30;
         [Min(0)] public int reserveAmmo = 90;
