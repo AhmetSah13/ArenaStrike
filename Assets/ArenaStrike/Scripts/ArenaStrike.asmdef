@@ -1,0 +1,6 @@
+{
+    "name": "ArenaStrike",
+    "rootNamespace": "ArenaStrike",
+    "references": ["Unity.InputSystem", "UnityEngine.UI"],
+    "autoReferenced": true
+}
